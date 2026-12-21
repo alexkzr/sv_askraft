@@ -133,6 +133,8 @@ class Engine:
             if not name or not surname:
                 raise GameError("Укажите имя и фамилию")
             name, unit, role = f"{name} {surname}", "", "other"
+        elif unit not in load(session, "units"):
+            raise GameError("Выберите подразделение из списка")
         if not 1 <= len(name) <= 80 or role not in {"leader", "secretary", "other"}:
             raise GameError("Проверьте имя участника (до 80 символов)")
         if session["state"] not in {"lobby", "active"} or (unit and unit not in load(session, "units")):

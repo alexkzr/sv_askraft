@@ -50,7 +50,8 @@ class ApiTests(unittest.TestCase):
     def test_active_qr_and_remove_player(self):
         game = self.create()
         base = f"/api/games/{game}"
-        old_player = self.player.post(f"{base}/join", headers=HEADERS, json={"name": "Участник"}).json()["player"]
+        unit = next(iter(self.player.get(f"{base}/join").json()["units"]))
+        old_player = self.player.post(f"{base}/join", headers=HEADERS, json={"name": "Участник", "unit": unit}).json()["player"]
         self.command(game, "start")
         first_round = self.command(game, "open", {"category": "Отчеты", "value": 10})
         self.command(game, "display", {"display": "qr"})
@@ -62,7 +63,7 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(200, screen.get(f"/api/host/games/{game}/qr").status_code)
         with TestClient(self.app) as newcomer:
             self.assertEqual(200, newcomer.post(f"{base}/join", headers=HEADERS,
-                                                 json={"name": "Опоздавший"}).status_code)
+                                                 json={"name": "Опоздавший", "unit": unit}).status_code)
             self.assertNotIn("options", newcomer.get(base).json()["round"])
             self.command(game, "remove_player", {"player": old_player})
             self.assertEqual(401, self.player.get(base).status_code)
@@ -258,15 +259,18 @@ class ApiTests(unittest.TestCase):
         self.assertEqual("Анна Орлова", snapshot["players"][0]["name"])
         self.assertEqual("", snapshot["players"][0]["unit_id"])
 
-    def test_join_without_unit_keeps_player_unassigned(self):
+    def test_business_join_requires_unit_from_lobby(self):
         game = self.create()
         base = f"/api/games/{game}"
-        response = self.player.post(f"{base}/join", headers=HEADERS,
-                                    json={"name": "Тест без подразделения", "role": "other"})
+        for unit in ("", "unknown-unit"):
+            response = self.player.post(f"{base}/join", headers=HEADERS,
+                                        json={"name": "Тест", "unit": unit})
+            self.assertIn(response.status_code, (400, 409, 422))
+            self.assertEqual("Выберите подразделение из списка", response.json()["detail"])
+        unit = next(iter(self.player.get(f"{base}/join").json()["units"]))
+        response = self.player.post(f"{base}/join", headers=HEADERS, json={"name": "Тест", "unit": unit})
         self.assertEqual(200, response.status_code)
-        snapshot = self.player.get(base).json()
-        self.assertEqual("", snapshot["players"][0]["unit_id"])
-        self.assertEqual({}, snapshot["teams"])
+        self.assertEqual(unit, self.player.get(base).json()["players"][0]["unit_id"])
 
     def test_replay_is_accessible_to_existing_player_session(self):
         game = self.create()

@@ -729,19 +729,13 @@ async function player() {
     node("h2", "Вход в игру");
     const fields = [["name", "Имя", "text"]];
     if (office) fields.push(["surname", "Фамилия", "text"]);
-    else fields.push(["unit", "Подразделение", "", {"": "Без подразделения", ...units}], ["role", "Призвание", "", roles]);
+    else fields.push(["unit", "Подразделение", "", {"": "Выберите подразделение", ...units}], ["role", "Призвание", "", roles]);
     form(workspace, fields, "Войти", async values => {
         await api(`/api/games/${game}/join`, values);
         workspace.replaceChildren();
         connect();
     });
-    if (office) return;
-    const joinForm = workspace.querySelector("form");
-    const unitSelect = joinForm.querySelector('select[name="unit"]');
-    const unitDetails = node("details", undefined, joinForm);
-    node("summary", "Указать подразделение (необязательно)", unitDetails);
-    unitDetails.append(unitSelect.closest("label"));
-    joinForm.insertBefore(unitDetails, joinForm.querySelector("button"));
+    if (!office) workspace.querySelector('select[name="unit"]').required = true;
 }
 
 function csvTools() {
