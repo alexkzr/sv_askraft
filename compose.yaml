@@ -1,0 +1,38 @@
+name: svoya-igra
+services:
+  app:
+    build: .
+    environment:
+      QUIZ_DATABASE: /var/lib/quiz/quiz.sqlite3
+      QUIZ_ORIGIN: "${QUIZ_ORIGIN:-http://127.0.0.1:8000}"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - quiz-db:/var/lib/quiz
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz', timeout=3).close()"]
+      interval: 15s
+      timeout: 4s
+      start_period: 15s
+      retries: 4
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+volumes:
+  quiz-db:
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.82.0/29
+          gateway: 172.30.82.1

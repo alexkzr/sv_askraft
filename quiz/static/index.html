@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Рождественская викторина</title>
+    <link rel="stylesheet" href="/static/quiz.css">
+    <script type="module" src="/static/quiz.js"></script>
+</head>
+<body>
+    <header class="masthead">
+        <h1>Рождественская викторина</h1>
+        <div class="masthead-status">
+            <p id="view-label"></p>
+            <p id="connection" role="status"></p>
+        </div>
+    </header>
+    <nav id="operator-nav" aria-label="Панели управления" hidden>
+        <a href="/host">Пульт ведущего</a>
+        <a href="/admin">Банк вопросов</a>
+    </nav>
+    <main>
+        <p id="message" role="alert"></p>
+        <section id="workspace" aria-label="Игра"></section>
+    </main>
+</body>
+</html>

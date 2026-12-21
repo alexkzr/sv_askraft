@@ -1,0 +1,5 @@
+fastapi==0.165.2
+uvicorn==0.55.0
+websockets==17.4
+argon2-cffi==25.1.0
+segno==1.6.6

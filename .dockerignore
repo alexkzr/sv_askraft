@@ -1,0 +1,6 @@
+**
+!Dockerfile
+!requirements.txt
+!quiz/
+!quiz/**
+**/__pycache__/
