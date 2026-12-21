@@ -377,6 +377,17 @@ function rankings(display = "auto", snapshot = state, parent = workspace) {
                 node("p", `${player.name} · ${roles[player.role]} · ${player.score}`, contributions);
             }
         }
+        if (snapshot.state === "lobby" || snapshot.state === "active") {
+            const waitingUnits = new Set(snapshot.players.map(player => player.unit_id).filter(unit =>
+                Object.hasOwn(snapshot.units, unit) && !Object.hasOwn(snapshot.teams, unit)));
+            for (const unit of waitingUnits) {
+                const row = node("div", undefined, panel);
+                row.className = "team-row";
+                node("strong", snapshot.units[unit], row);
+                node("p", "Ожидает зачётных участников", row);
+            }
+            if (!teams.length && !waitingUnits.size) node("p", "Пока нет участников с подразделением.", panel);
+        }
         showWinners(panel, "team", snapshot);
     }
     if (display === "team") return;
@@ -390,7 +401,7 @@ function rankings(display = "auto", snapshot = state, parent = workspace) {
         const line = node("p", `${position}${player.name}${unit} · ${player.score}`, panel);
         line.className = "player-line";
         if (view === "host") {
-            if (!snapshot.office) button(line, player.counting ? "Снять зачёт" : "Зачесть", () => {
+            if (snapshot.mode !== "individual" && !snapshot.office) button(line, player.counting ? "Снять зачёт" : "Зачесть", () => {
                 if (state.state === "active" && !confirm("Пересчитать командный итог?")) return;
                 return command("roster", {player: player.id, name: player.name, role: player.role,
                     unit: player.unit_id, counting: !player.counting, confirm: true});
