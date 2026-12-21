@@ -75,6 +75,39 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(200, response.status_code, response.text)
             self.assertEqual(4, len(newcomer.get(base).json()["round"]["options"]))
 
+    def test_custom_game_type_keeps_bank_and_theme_separate(self):
+        import json
+        from quiz.question_csv import export_questions
+
+        self.create()
+        questions = json.loads((DATA / "questions.json").read_text(encoding="utf-8-sig"))
+        questions = [dict(q, category=f"Новая тема {q['category']}") for q in questions
+                     if q["pool"] == "main"]
+        content = export_questions(questions).decode("utf-8-sig")
+        catalog = "/api/host/game-types"
+        self.assertEqual(self.host.post(catalog, headers=HEADERS,
+                                       json={"name": "Пустая", "content": "invalid"}).status_code, 422)
+        pack = self.host.post(catalog, headers=HEADERS, json={"name": "Тестовый набор", "content": content})
+        self.assertEqual(pack.status_code, 200, pack.text)
+        self.assertIn(pack.json(), self.host.get(catalog).json())
+        self.assertEqual(self.host.post(catalog, headers=HEADERS,
+                                       json={"name": "Тестовый набор", "content": content}).status_code, 409)
+        created = self.host.post("/api/host/games", headers=HEADERS, json={
+            "parent": "p02", "mode": "individual", "set_id": pack.json()["id"], "theme": "christmas",
+        })
+        self.assertEqual(created.status_code, 200, created.text)
+        game = created.json()["game"]
+        join = self.player.get(f"/api/games/{game}/join").json()
+        self.assertFalse(join["office"])
+        self.assertEqual((join["theme"], join["title"]), ("christmas", "Тестовый набор"))
+        self.command(game, "start")
+        snapshot = self.host.get(f"/api/host/games/{game}").json()
+        self.assertEqual(len(snapshot["board"]), 25)
+        self.assertTrue(all(cell["category"].startswith("Новая тема ") for cell in snapshot["board"]))
+        replay = self.command(game, "replay")
+        replay_state = self.host.get(f"/api/host/games/{replay}").json()
+        self.assertEqual((replay_state["theme"], replay_state["title"]), ("christmas", "Тестовый набор"))
+
     def test_scoped_login_and_origin(self):
         self.assertEqual(403, self.host.post("/api/login", json=TEST_LOGIN).status_code)
         self.assertEqual(401, self.player.get("/api/admin/questions").status_code)
@@ -215,7 +248,7 @@ class ApiTests(unittest.TestCase):
         created = self.host.post("/api/host/games", headers=HEADERS, json={"mode": "individual"})
         self.assertEqual(200, created.status_code)
         base = f"/api/games/{created.json()['game']}"
-        self.assertEqual({"units": {}, "office": True}, self.player.get(f"{base}/join").json())
+        self.assertEqual({"units": {}, "office": True, "theme": "christmas"}, self.player.get(f"{base}/join").json())
         self.assertEqual(409, self.player.post(f"{base}/join", headers=HEADERS,
                                                json={"name": "Анна"}).status_code)
         response = self.player.post(f"{base}/join", headers=HEADERS,

@@ -4,7 +4,7 @@ import json
 import secrets
 import time
 
-from .store import BOARD, CHRISTMAS_BOARD, CHRISTMAS_PREFIX, CHRISTMAS_SET, dump
+from .store import BOARD, CHRISTMAS_BOARD, CHRISTMAS_PREFIX, CHRISTMAS_SET, VALUES, dump
 
 
 class GameError(ValueError):
@@ -105,18 +105,20 @@ class Engine:
         self.store = store
         self.clock = clock or (lambda: time.time_ns() // 1_000_000)
 
-    def create(self, parent, mode, settings=Settings()):
+    def create(self, parent, mode, settings=Settings(), set_id=None, theme=None):
         if mode not in {"individual", "team", "mixed"}:
             raise GameError("Неизвестный режим игры")
         with self.store.write() as db:
+            if set_id is not None:
+                one(db, "SELECT id FROM question_sets WHERE id=?", set_id)
             units = {}
             if parent or mode != "individual":
                 one(db, "SELECT id FROM units WHERE id=? AND parent_id IS NULL AND active=1", parent)
                 units = dict(db.execute("SELECT id,coalesce(display_name,name) FROM units "
                                         "WHERE parent_id=? AND active=1", (parent,)))
             game = token()
-            db.execute("INSERT INTO games(id,parent_id,units,settings,mode) VALUES(?,?,?,?,?)",
-                       (game, parent, dump(units), dump(asdict(settings)), mode))
+            db.execute("INSERT INTO games(id,parent_id,units,settings,mode,set_id,theme) VALUES(?,?,?,?,?,?,?)",
+                       (game, parent, dump(units), dump(asdict(settings)), mode, set_id, theme))
             return game
 
     def join(self, game, name, unit, role):
@@ -166,6 +168,7 @@ class Engine:
         if session["state"] != "lobby":
             raise GameError("Игра уже запущена")
         game = session["id"]
+        set_id = session["set_id"] or set_id
         if set_id is None:
             christmas_ready = db.execute("SELECT 1 FROM question_sets WHERE id=?", (CHRISTMAS_SET,)).fetchone()
             set_id = CHRISTMAS_SET if not session["parent_id"] and christmas_ready else "initial"
@@ -173,19 +176,26 @@ class Engine:
         rows = list(db.execute("SELECT c.category,c.value,q.id,q.payload FROM set_cells c "
                                "JOIN questions q ON q.id=c.question_id WHERE set_id=? AND q.active=1",
                                (set_id,)))
-        if {(r["category"], r["value"]) for r in rows} != (CHRISTMAS_BOARD if christmas else BOARD):
+        categories = {r["category"] for r in rows}
+        expected = (CHRISTMAS_BOARD if christmas else BOARD) if set_id in {"initial", CHRISTMAS_SET} else {
+            (category, value) for category in categories for value in VALUES
+        }
+        if len(expected) != 25 or {(r["category"], r["value"]) for r in rows} != expected:
             raise GameError("В наборе должны быть все 25 ячеек")
         db.executemany("INSERT INTO game_questions VALUES(?,?,?,?,?,0,0)",
                        ((game, r["id"], r["category"], r["value"], r["payload"]) for r in rows))
-        for row in db.execute("SELECT * FROM questions WHERE active=1").fetchall():
+        if set_id == "initial":
+            candidates = db.execute("SELECT * FROM questions WHERE active=1 AND id NOT GLOB ? AND id NOT GLOB ?",
+                                    (f"{CHRISTMAS_PREFIX}*", "custom-*"))
+        else:
+            candidates = db.execute("SELECT * FROM questions WHERE active=1 AND id GLOB ?", (f"{set_id}-*",))
+        for row in candidates:
             q = load(row, "payload")
-            if (row["id"].startswith(CHRISTMAS_PREFIX) == christmas
-                    and q["pool"] == "reserve" and q["review_status"] == "Готов"
-                    and all(cell["id"] != row["id"] for cell in rows)):
+            if q["pool"] == "reserve" and q["review_status"] == "Готов":
                 db.execute("INSERT INTO game_questions VALUES(?,?,?,?,?,0,?)",
                            (game, row["id"], q["category"], q["value"], row["payload"],
                             1 if q["tie_break"] else 2))
-        db.execute("UPDATE games SET state='active' WHERE id=?", (game,))
+        db.execute("UPDATE games SET state='active',set_id=? WHERE id=?", (set_id, game))
 
     def _display(self, db, session, now, display):
         if display not in {"auto", "board", "round", "team", "individual", "overall", "qr", "final"}:
@@ -221,8 +231,9 @@ class Engine:
             return replay["replay_id"]
 
         new = token()
-        db.execute("INSERT INTO games(id,parent_id,units,settings,mode) VALUES(?,?,?,?,?)",
-                   (new, session["parent_id"], session["units"], session["settings"], session["mode"]))
+        db.execute("INSERT INTO games(id,parent_id,units,settings,mode,set_id,theme) VALUES(?,?,?,?,?,?,?)",
+                   (new, session["parent_id"], session["units"], session["settings"], session["mode"],
+                    session["set_id"], session["theme"]))
         players = db.execute("SELECT id,name,role,unit_id,counting FROM participants "
                              "WHERE game_id=? AND active=1", (old,)).fetchall()
         for player in players:
@@ -494,7 +505,11 @@ class Engine:
                      "server_now": now, "mode": session["mode"], "units": load(session, "units"),
                      "board": board, "outcomes": load(session, "outcomes"), "round": None,
                      "players": totals(db, game), "teams": standings(db, game, "team"),
-                     "display": session["display"], "office": not session["parent_id"]}
+                     "display": session["display"], "office": not session["parent_id"],
+                     "theme": session["theme"] or ("classic" if session["parent_id"] else "christmas")}
+            named_set = db.execute("SELECT id,name FROM question_sets WHERE id=?", (session["set_id"],)).fetchone()
+            if named_set:
+                state["title"] = "Своя игра" if named_set["id"] == "initial" else named_set["name"]
             replay = db.execute("SELECT replay_id FROM game_replays WHERE game_id=?", (game,)).fetchone()
             if replay:
                 state["replay"] = replay["replay_id"]

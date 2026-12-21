@@ -353,7 +353,7 @@ details > p { padding: .25rem 1rem; }
     --evergreen-width: clamp(2.4rem, 12vw, 4.5rem);
     --evergreen-height: 3rem;
 }
-:is(.screen, .player) {
+:is(.screen, .player).christmas {
     --canvas: #081810;
     --masthead: #321319;
     --surface: #142c21;
@@ -369,7 +369,7 @@ details > p { padding: .25rem 1rem; }
     color: var(--ink);
     background: radial-gradient(ellipse at 50% 0, #173527, var(--canvas) 75%);
 }
-.screen {
+.screen.christmas {
     background:
         radial-gradient(circle, #f8d887 0 1px, #dca35d55 2px, transparent 6px) left .85vw top / 12px 58px repeat-y,
         radial-gradient(circle, #f8d887 0 1px, #dca35d55 2px, transparent 6px) right .85vw top / 12px 58px repeat-y,
@@ -378,18 +378,18 @@ details > p { padding: .25rem 1rem; }
 .screen main { width: 100%; max-width: none; padding: calc(var(--stage) * 1.15) 3.5vw; }
 .screen .masthead {
     min-height: calc(var(--stage) * 4.2);
-    padding-inline: calc(var(--evergreen-width) + .75rem);
 }
-.player .masthead {
+.screen.christmas .masthead { padding-inline: calc(var(--evergreen-width) + .75rem); }
+.player.christmas .masthead {
     flex-direction: column;
     justify-content: center;
     gap: .3rem;
     padding: .85rem calc(var(--evergreen-width) + .55rem) 1.15rem;
     text-align: center;
 }
-.player .masthead h1 { border: 0; padding: 0; line-height: 1.15; }
-.player .masthead-status { text-align: center; }
-:is(.screen, .player) .masthead {
+.player.christmas .masthead h1 { border: 0; padding: 0; line-height: 1.15; }
+.player.christmas .masthead-status { text-align: center; }
+:is(.screen, .player).christmas .masthead {
     position: relative;
     border-top: 4px solid #bc9557;
     background:
@@ -398,8 +398,8 @@ details > p { padding: .25rem 1rem; }
         radial-gradient(ellipse at 50% 0, transparent 53%, #578261 57% 63%, #2d5a40 65% 72%, transparent 76%) left bottom / 52px 13px repeat-x,
         radial-gradient(ellipse at top, #55252c, var(--masthead) 80%);
 }
-:is(.screen, .player) .masthead::before,
-:is(.screen, .player) .masthead::after {
+:is(.screen, .player).christmas .masthead::before,
+:is(.screen, .player).christmas .masthead::after {
     content: "";
     position: absolute;
     top: 50%;
@@ -409,11 +409,11 @@ details > p { padding: .25rem 1rem; }
     pointer-events: none;
     background: url("./projector-evergreen.png") center / contain no-repeat;
 }
-:is(.screen, .player) .masthead::before { left: .4vw; }
-:is(.screen, .player) .masthead::after { right: .4vw; transform: translateY(-50%) scaleX(-1); }
+:is(.screen, .player).christmas .masthead::before { left: .4vw; }
+:is(.screen, .player).christmas .masthead::after { right: .4vw; transform: translateY(-50%) scaleX(-1); }
 .screen .board .tile:not(.tile-closed),
 .screen .answers p, .player .answers > button:not(:disabled) { border-top-color: var(--line); }
-:is(.screen, .player) .track { background: var(--track); }
+:is(.screen, .player) .track { background: var(--track, #244172); }
 .screen #view-label { font-size: calc(var(--stage) * 1.13); text-transform: uppercase; }
 .screen #connection { font-size: calc(var(--stage) * .63); }
 .screen .page-title, .screen .board-heading h2 { font-size: calc(var(--stage) * 3); }
@@ -537,7 +537,8 @@ details > p { padding: .25rem 1rem; }
 :is(.screen, .player) .podium strong { display: block; }
 :is(.screen, .player) .podium p { color: var(--muted); }
 :is(.screen, .player) .podium li > div + div { margin-top: .5em; }
-.player .podium li.podium-self {
+.player .podium li.podium-self { border: 2px solid var(--gold); }
+.player.christmas .podium li.podium-self {
     --garland-light: radial-gradient(circle, #fff0bc 0 1px, #eab75d 2px, #f4ad5255 3px, transparent 6px);
     --garland-berry: radial-gradient(circle, #ff9690 0 1px, #cb434d 2px, transparent 4px);
     border: 1px solid var(--gold);

@@ -75,7 +75,9 @@ def validate_questions(questions, *, require_board=True, expected_board=BOARD):
             raise ValueError(f"{key}: требуются четыре разных варианта и индекс ответа 0–3")
         category, value = q["category"], q["value"]
         allowed_prices = VALUES if q["pool"] == "main" else (*VALUES, 0)
-        categories = {key[0] for key in expected_board} if require_board else (*CATEGORIES, *CHRISTMAS_CATEGORIES)
+        categories = {key[0] for key in expected_board} if require_board else {category}
+        if not isinstance(category, str) or not category.strip():
+            raise ValueError(f"{key}: пустая категория")
         if category not in categories or (value is not None and
                                            (type(value) is not int or value not in allowed_prices)):
             raise ValueError(f"{key}: недопустимая категория или цена")

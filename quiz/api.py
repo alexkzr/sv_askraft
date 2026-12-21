@@ -18,7 +18,7 @@ from starlette.staticfiles import StaticFiles
 from .auth import PASSWORDS, SESSION_SECONDS, digest, issue, verify
 from .engine import Engine, GameError, Settings, load, token
 from . import question_csv
-from .store import BOARD, CHRISTMAS_BOARD, CHRISTMAS_SET, Store, dump, validate_questions
+from .store import BOARD, CHRISTMAS_BOARD, CHRISTMAS_SET, Store, VALUES, dump, validate_questions
 
 
 Name = Annotated[str, Field(min_length=1, max_length=80)]
@@ -33,6 +33,8 @@ class Login(BaseModel):
 
 
 class GameInput(BaseModel):
+    set_id: Key | None = None
+    theme: Literal["classic", "christmas"] | None = None
     parent: Annotated[str, Field(max_length=80)] = ""
     mode: Literal["individual", "team", "mixed"]
     settings: dict[str, int | str] = Field(default_factory=dict)
@@ -61,6 +63,11 @@ class QuestionEdit(BaseModel):
     cat_in_bag: bool
     tie_break: bool
     host_note: Annotated[str, Field(max_length=4000)]
+
+
+class GameTypeInput(BaseModel):
+    name: Annotated[str, Field(min_length=1, max_length=100)]
+    content: Annotated[str, Field(min_length=1, max_length=2_000_000)]
 
 
 class CSVImport(BaseModel):
@@ -301,9 +308,58 @@ def create_app(database, origin, join_limit=180):
                     (record["id"],))]
                 present = {(cell["category"], cell["value"]) for cell in cells if cell["active"]}
                 expected = CHRISTMAS_BOARD if record["id"] == CHRISTMAS_SET else BOARD
+                if record["id"].startswith("custom-"):
+                    expected = {(cell["category"], value) for cell in cells for value in VALUES}
                 sets.append(dict(record) | {"cells": cells, "valid": present == expected,
                                             "missing": sorted(expected - present)})
             return sets
+
+    @app.get("/api/host/game-types")
+    def game_types(request: Request):
+        operator(request)
+        with closing(store.connect()) as db:
+            return [dict(row) for row in db.execute(
+                "SELECT id,CASE WHEN id='initial' THEN 'Бизнес-версия' ELSE name END AS name "
+                "FROM question_sets ORDER BY CASE id WHEN 'initial' THEN 0 WHEN 'christmas' THEN 1 ELSE 2 END,name"
+            )]
+
+    @app.post("/api/host/game-types")
+    def add_game_type(payload: GameTypeInput, request: Request):
+        operator(request)
+        name = payload.name.strip()
+        if not name:
+            raise HTTPException(422, "Введите название игры")
+        set_id = f"custom-{token()}"
+        questions = []
+        try:
+            for line, row in question_csv.read_questions(payload.content):
+                if not 1 <= len(row["id"].strip()) <= 45:
+                    raise ValueError(f"Строка {line}: ID вопроса должен содержать от 1 до 45 символов")
+                questions.append({
+                    "id": f"{set_id}-{row['id'].strip()}", "pool": row["pool"].strip(),
+                    "category": row["category"].strip(),
+                    "value": int(row["value"]) if row["value"] else None,
+                    "review_status": "Готов", "source_file": "CSV", "source_row": line,
+                    **question_csv.editable_fields(row),
+                })
+            categories = {q["category"] for q in questions if q["pool"] == "main"}
+            if len(categories) != 5:
+                raise ValueError("В основном наборе должно быть пять категорий")
+            validate_questions(questions, expected_board={(category, value)
+                               for category in categories for value in VALUES})
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        with store.write() as db:
+            if any(row[0].casefold() == name.casefold() for row in db.execute(
+                    "SELECT name FROM question_sets UNION ALL SELECT 'Бизнес-версия'")):
+                raise HTTPException(409, "Игра с таким названием уже существует")
+            db.execute("INSERT INTO question_sets(id,name) VALUES(?,?)", (set_id, name))
+            db.executemany("INSERT INTO questions(id,payload) VALUES(?,?)",
+                           ((q["id"], dump(q)) for q in questions))
+            db.executemany("INSERT INTO set_cells VALUES(?,?,?,?)",
+                           ((set_id, q["category"], q["value"], q["id"])
+                            for q in questions if q["pool"] == "main"))
+        return {"id": set_id, "name": name}
 
     @app.post("/api/host/games")
     def create(payload: GameInput, request: Request):
@@ -312,7 +368,7 @@ def create_app(database, origin, join_limit=180):
             settings = Settings(**payload.settings)
         except TypeError as error:
             raise HTTPException(422, "Неизвестный параметр игры") from error
-        return {"game": engine.create(payload.parent, payload.mode, settings)}
+        return {"game": engine.create(payload.parent, payload.mode, settings, payload.set_id, payload.theme)}
 
     @app.post("/api/host/games/{game}/{action}")
     def command(game: Key, action: Key, payload: Command, request: Request):
@@ -361,7 +417,7 @@ def create_app(database, origin, join_limit=180):
         state = engine.snapshot(game)
         if state["state"] not in {"lobby", "active"}:
             raise HTTPException(404, "Регистрация завершена")
-        return {"units": state["units"], "office": state["office"]}
+        return {key: state[key] for key in ("units", "office", "theme", "title") if key in state}
 
     @app.get("/api/host/games/{game}/qr")
     def join_qr(game: Key, request: Request):

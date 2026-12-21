@@ -21,6 +21,12 @@ let commandPending = false;
 let playerRanking = false;
 let playerChart = "team";
 
+function applyGameTheme({office, theme, title = office ? "Рождественская викторина" : "Своя игра"}) {
+    document.body.classList.toggle("christmas", theme ? theme === "christmas" : office);
+    document.querySelector(".masthead h1").textContent = title;
+    document.title = title;
+}
+
 function node(tag, label, parent = workspace) {
     const element = document.createElement(tag);
     if (label !== undefined) element.textContent = label;
@@ -470,6 +476,7 @@ function joinQr(parent) {
 
 function render() {
     if (!state) return;
+    applyGameTheme(state);
     workspace.replaceChildren();
     const holdLastRound = view === "screen" && state.state === "active" &&
         ["auto", "round", "final"].includes(state.display) && state.round?.phase === "revealed" &&
@@ -644,7 +651,11 @@ async function host() {
     if (game) return connect();
     node("h2", "Новая игра");
     node("p", "Настройте лобби перед приглашением игроков.").className = "intro";
-    form(workspace, [["parent", "Вышестоящее подразделение", "", parents],
+    const types = await api("/api/host/game-types");
+    const choices = Object.fromEntries(types.map(type => [type.id, type.name]));
+    form(workspace, [["edition", "Игра", "", choices],
+        ["theme", "Тема", "", {classic: "Классика", christmas: "Рождество"}],
+        ["parent", "Вышестоящее подразделение", "", parents],
         ["mode", "Режим", "", modeNames, "individual"],
         ["scoring", "Формула начислений", "", {dynamic: "По времени", fixed: "Фиксированная", classic: "Только первому"}],
         ["delay", "Задержка до вариантов, с", "number", null, 2],
@@ -654,18 +665,20 @@ async function host() {
         ["fixed", "Фиксированный процент", "number", null, 20],
         ["high", "Начальный процент", "number", null, 80],
         ["low", "Конечный процент", "number", null, 20]], "Создать лобби", async data => {
-        const {parent, mode, scoring, delay, duration, ...values} = data;
+        const {edition, theme, parent, mode, scoring, delay, duration, ...values} = data;
         const settings = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, Number(value)]));
         Object.assign(settings, {scoring, delay: Number(delay) * 1000, duration: Number(duration) * 1000});
-        const created = await api("/api/host/games", {parent: mode === "individual" ? "" : parent, mode, settings});
+        const created = await api("/api/host/games", edition === "christmas"
+            ? {parent: "", mode: "individual", settings, set_id: edition, theme}
+            : {parent, mode, settings, set_id: edition, theme});
         location.search = new URLSearchParams({game: created.game});
     });
     const setup = workspace.querySelector("form");
     setup.classList.add("game-setup");
     const fields = [...setup.querySelectorAll("label")];
     const start = setup.querySelector("button");
-    for (const [title, group] of [["Состав игры", fields.slice(0, 3)],
-        ["Время и начисления", fields.slice(3)]]) {
+    for (const [title, group] of [["Состав игры", fields.slice(0, 5)],
+        ["Время и начисления", fields.slice(5)]]) {
         const panel = node("section", undefined, setup);
         panel.className = "setup-group";
         node("h3", title, panel);
@@ -674,12 +687,33 @@ async function host() {
     setup.append(start);
     const mode = setup.querySelector('[name="mode"]');
     const parent = setup.querySelector('[name="parent"]');
-    const syncParent = () => {
-        parent.closest("label").hidden = mode.value === "individual";
-        parent.required = mode.value !== "individual";
+    const edition = setup.querySelector('[name="edition"]');
+    const theme = setup.querySelector('[name="theme"]');
+    const syncEdition = () => {
+        const christmas = edition.value === "christmas";
+        theme.value = christmas ? "christmas" : "classic";
+        parent.closest("label").hidden = christmas;
+        parent.required = !christmas;
+        mode.closest("label").hidden = christmas;
     };
-    mode.addEventListener("change", syncParent);
-    syncParent();
+    edition.addEventListener("change", syncEdition);
+    syncEdition();
+
+    const add = node("details");
+    node("summary", "Добавить новый вид игры", add);
+    node("p", "Загрузите CSV с пятью категориями и пятью вопросами в каждой. Используйте заголовки из выгрузки банка.", add);
+    form(add, [["name", "Название игры", "text"], ["bank", "Банк вопросов (CSV)", "file"]],
+        "Добавить игру", async ({name, bank}) => {
+            const created = await api("/api/host/game-types", {name, content: await bank.text()});
+            node("option", created.name, edition).value = created.id;
+            edition.value = created.id;
+            syncEdition();
+            add.querySelector("form").reset();
+            add.open = false;
+            edition.focus();
+        });
+    add.querySelector('input[type="file"]').accept = ".csv,text/csv";
+    add.querySelector('[name="name"]').maxLength = 100;
 }
 
 async function player() {
@@ -689,7 +723,9 @@ async function player() {
     } catch (error) {
         if (error.status !== 401) throw error;
     }
-    const {units, office} = await api(`/api/games/${game}/join`);
+    const joinInfo = await api(`/api/games/${game}/join`);
+    const {units, office} = joinInfo;
+    applyGameTheme(joinInfo);
     node("h2", "Вход в игру");
     const fields = [["name", "Имя", "text"]];
     if (office) fields.push(["surname", "Фамилия", "text"]);
@@ -838,7 +874,7 @@ run(async () => {
     }
     const hero = node("article");
     hero.className = "landing-hero";
-    node("h2", "Рождественская викторина", hero);
+    node("h2", "Своя игра", hero);
     node("p", "Вход в викторину", hero);
     form(workspace, [["game", "Код игры", "text"]], "Открыть игру",
         ({game: value}) => { location.href = `/play/${encodeURIComponent(value.trim())}`; });
